@@ -20,6 +20,10 @@ COUNT_COLUMNS = ('lead_time', *NIGHT_PARTS, *GUEST_PARTS)
 RAW_NUMERIC = (TARGET, 'adr', DATE_PARTS[0], DATE_PARTS[2], *COUNT_COLUMNS)
 
 
+def load_bookings(source):
+    return pd.read_csv(source, sep=',', encoding='utf-8', decimal='.', na_values=['NULL'])
+
+
 def validate(df):
     """Check the schema and parse numeric fields, with clear errors for invalid values."""
     missing = sorted(set(SOURCE_COLUMNS) - set(df.columns))
@@ -153,7 +157,11 @@ def clean(df):
         .pipe(handle_outliers)
         .pipe(handle_missing)
     )
-    return cleaned.loc[:, list(SOURCE_COLUMNS)].copy()
+    selected = cleaned.loc[:, list(SOURCE_COLUMNS)].copy()
+    before = selected.memory_usage(deep=True).sum()
+    selected = selected.astype(dict.fromkeys(CATEGORICAL, 'category'))
+    selected.attrs['memory_before_category'] = int(before)
+    return selected
 
 
 def add_features(df):
@@ -164,6 +172,7 @@ def add_features(df):
     result = df.loc[:, list(SOURCE_COLUMNS)].copy()
     result['arrival_date'] = arrival_dates(result)
     result['total_nights'] = result[list(NIGHT_PARTS)].sum(axis=1, min_count=len(NIGHT_PARTS))
+    result['children_missing'] = result['children'].isna().astype('int8')
     result['total_guests'] = result[list(GUEST_PARTS)].sum(axis=1, min_count=len(GUEST_PARTS))
     return result
 
@@ -180,6 +189,7 @@ def build_preprocessor():
     ])
     return ColumnTransformer([
         ('num', numeric, list(NUMERIC)),
+        ('flag', 'passthrough', ['children_missing']),
         ('cat', categories, list(CATEGORICAL)),
     ])
 
